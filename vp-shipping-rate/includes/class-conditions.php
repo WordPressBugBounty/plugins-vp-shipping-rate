@@ -167,9 +167,10 @@ if ( ! class_exists( 'VP_Shipping_Rate_Conditions', false ) ) :
 			//Get payment method
 			$payment_method = WC()->session->get('chosen_payment_method');
 
-			//For checkout block
-			if(!$payment_method) {
-				$payment_method = WC()->session->get('vp_shipping_rate_chosen_payment_method');
+			//For checkout block: the Store API requests use the payment method selected in the block, the classic chosen_payment_method can be an old value
+			$block_payment_method = WC()->session->get('vp_shipping_rate_chosen_payment_method');
+			if($block_payment_method && (!$payment_method || (defined('REST_REQUEST') && REST_REQUEST))) {
+				$payment_method = $block_payment_method;
 			}
 
 			//Get billing details
@@ -206,7 +207,7 @@ if ( ! class_exists( 'VP_Shipping_Rate_Conditions', false ) ) :
 				'qty' => $qty_values,
 				'item_count' => $cart_item_count,
 				'user_logged_in' => (is_user_logged_in()) ? 'yes' : 'no',
-				'user_role' => (is_user_logged_in()) ? wp_get_current_user()->roles[0] : '',
+				'user_role' => (is_user_logged_in() && !empty(wp_get_current_user()->roles)) ? (string) reset(wp_get_current_user()->roles) : '',
 			);
 			
 			//Custom conditions

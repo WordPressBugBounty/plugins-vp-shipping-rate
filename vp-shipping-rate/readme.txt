@@ -2,9 +2,9 @@
 Contributors: passatgt
 Tags: woocommerce, shipping, conditional, table rate, weight
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.0
-Stable tag: 1.4.1
+Stable tag: 1.4.2
 License: GPLv2
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Donate link: https://vp-plugins.com/
@@ -46,6 +46,15 @@ Are you tired of complex shipping setups and rigid pricing structures? Look no f
 1. Settings screen(WooCommerce / Settings / Shipping)
 
 == Changelog ==
+
+= 1.4.2 =
+* The Disable COD option now works on the classic and block checkout
+* Weight based pricing works for carts without weight
+* Payment method based pricing updates correctly on the checkout block
+* Invalid cost formulas hide the shipping method instead of making it free, and show an error when saving the settings
+* Shipping cost is calculated once per package
+* Fixed a PHP warning for logged in users without a role
+* Compatibility marked with WP 7.2 & WC 11.4
 
 = 1.4.1 =
 * Security hardening: output escaping and input sanitizing improvements

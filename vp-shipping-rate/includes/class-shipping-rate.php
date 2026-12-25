@@ -6,6 +6,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class VP_Shipping_Rate_Method extends WC_Shipping_Method {
 
+	//Matched prices calculated in is_available(), reused in calculate_shipping() that WooCommerce calls right after it
+	private $available_matched_prices = null;
+
 	//Create instance
 	public function __construct( $instance_id = 0 ) {
 		$this->id                 = 'vp_shipping_rate';
@@ -39,8 +42,9 @@ class VP_Shipping_Rate_Method extends WC_Shipping_Method {
 			)
 		);
 
-		//Find out shipping cost
-		$matched_prices = $this->get_matching_prices();
+		//Find out shipping cost(use the result of is_available() if it was just calculated)
+		$matched_prices = ($this->available_matched_prices !== null) ? $this->available_matched_prices : $this->get_matching_prices();
+		$this->available_matched_prices = null;
 
 		//Get info if we need lowest or highest price if theres multiple matches
 		$cost_logic = self::get_option('cost_logic', 'low');
@@ -123,7 +127,14 @@ class VP_Shipping_Rate_Method extends WC_Shipping_Method {
 
 			// Evaluate the math formula
 			include_once WC()->plugin_path() . '/includes/libraries/class-wc-eval-math.php';
+			$formula = $price;
 			$price = WC_Eval_Math::evaluate( $price );
+
+			//If the formula is invalid(for example "1500 Ft"), hide the method instead of offering it for free
+			if($price === false || !is_numeric($price)) {
+				wc_get_logger()->error('Invalid cost formula in shipping method #'.$this->instance_id.': '.$formula, array('source' => 'vp-shipping-rate'));
+				$price = -1;
+			}
 
 			//Make it an array, so if multiple prices are matched, we can later decide which one to use
 			$matched_prices[] = $price;
@@ -142,12 +153,14 @@ class VP_Shipping_Rate_Method extends WC_Shipping_Method {
 
 		//Find out shipping costs
 		$matched_prices = $this->get_matching_prices();
+		$this->available_matched_prices = null;
 		
 		//If matched prices contains -1, return false, so the method is not available
 		if(in_array(-1, $matched_prices)) {
 			return false;
 		}
 
+		$this->available_matched_prices = $matched_prices;
 		return true;
 	}
 
@@ -179,6 +192,36 @@ class VP_Shipping_Rate_Method extends WC_Shipping_Method {
 	}
 
 	//Validate custom field data
+	//Validate the default cost
+	public function sanitize_cost($value) {
+		$value = is_null($value) ? '' : $value;
+		$value = wc_clean(wp_unslash($value));
+		$value = str_replace(array(get_woocommerce_currency_symbol(), html_entity_decode(get_woocommerce_currency_symbol())), '', $value);
+		$value = trim(str_replace(',', '.', $value));
+
+		if($value === '') {
+			return '0';
+		}
+
+		if(!is_numeric($value)) {
+			/* translators: %s: the invalid cost value */
+			throw new Exception(sprintf(__('Invalid default cost: %s. Enter a number.', 'vp-shipping-rate'), $value));
+		}
+
+		return $value;
+	}
+
+	//Check if a cost formula can be evaluated
+	public static function is_valid_cost_formula($cost) {
+		$test = str_replace('[qty]', '1', (string) $cost);
+		$test = preg_replace('/\s+/', '', $test);
+		if($test === '') return true;
+
+		include_once WC()->plugin_path() . '/includes/libraries/class-wc-eval-math.php';
+		$result = WC_Eval_Math::evaluate($test);
+		return $result !== false && is_numeric($result);
+	}
+
 	public function validate_vp_shipping_rate_settings_pricing_table_field($key, $value) {
 
 		//Sanitize input just in case
@@ -207,6 +250,12 @@ class VP_Shipping_Rate_Method extends WC_Shipping_Method {
 			//Cost is a required field, we can assume user wanted 0 if its empty or has some text value
 			if(!$cost) {
 				$cost = 0;
+			}
+
+			//Show an error if the formula is invalid(it is still saved, so the input is not lost, but the shipping method will be hidden until its fixed)
+			if(!self::is_valid_cost_formula($cost)) {
+				/* translators: %s: the invalid cost value */
+				$this->add_error(sprintf(__('Invalid cost: %s. Use a number, or a formula like 500*[qty]. Until this is fixed, the shipping method is hidden when this cost applies.', 'vp-shipping-rate'), $cost));
 			}
 
 			//Check if the submitted parameters are correct
@@ -314,7 +363,8 @@ class VP_Shipping_Rate_Method extends WC_Shipping_Method {
 			$max = floatval($range['max']);
 				
 			// Check if weight falls within this range
-			if ($weight > $min && $weight <= $max) {
+			//A cart without weight(products without a weight set) falls in the first range that starts from 0
+			if (($weight > $min || ($weight <= 0 && $min <= 0)) && $weight <= $max) {
 				return floatval($range['cost']);
 			}
 		}

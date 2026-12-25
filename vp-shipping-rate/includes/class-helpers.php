@@ -55,11 +55,11 @@ if ( ! class_exists( 'VP_Shipping_Rate_Helpers', false ) ) :
 				$width  = $product->get_width();
 				$height = $product->get_height();
 
-				// Calculations a item level
-				if($length && $width && $height) {
-					$sides[] = $length;
-					$sides[] = $width;
-					$sides[] = $height;
+				// Use every side that is set, even if another one is missing or zero
+				foreach(array($length, $width, $height) as $side) {
+					if(is_numeric($side) && (float) $side > 0) {
+						$sides[] = (float) $side;
+					}
 				}
 			}
 

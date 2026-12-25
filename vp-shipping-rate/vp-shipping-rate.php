@@ -7,9 +7,9 @@ Author: Viszt Péter
 Author URI: https://visztpeter.me
 Text Domain: vp-shipping-rate
 Domain Path: /languages/
-Version: 1.4.1
+Version: 1.4.2
 WC requires at least: 8.0
-WC tested up to: 10.7.0
+WC tested up to: 11.4.1
 License: GPLv2
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Requires Plugins: woocommerce
@@ -63,7 +63,7 @@ class VP_Shipping_Rate {
 		self::$plugin_prefix = 'vp_shipping_rate';
 		self::$plugin_basename = plugin_basename(__FILE__);
 		self::$plugin_path = trailingslashit(dirname(__FILE__));
-		self::$version = '1.4.1';
+		self::$version = '1.4.2';
 		self::$plugin_url = plugin_dir_url(self::$plugin_basename);
 		self::$plugin_slug = 'vp-shipping-rate';
 
@@ -101,6 +101,9 @@ class VP_Shipping_Rate {
 
 		//Indicate free shipping in the name
 		add_filter('woocommerce_cart_shipping_method_full_label', array($this, 'free_shipping_label'), 10, 2);
+
+		//Hide cash on delivery if the selected shipping method has the "Disable COD" option enabled
+		add_filter('woocommerce_available_payment_gateways', array($this, 'disable_cod_payment_method'));
 		add_filter('woocommerce_order_shipping_to_display', array( $this, 'display_cost_in_emails'), 10, 3);
 		
 		//Debug mode
@@ -214,23 +217,36 @@ class VP_Shipping_Rate {
 				'namespace' => 'vp-shipping-rate',
 				'callback'  => function( $data ) {
 					if(isset($data['payment_method']) && is_string($data['payment_method'])) {
-						WC()->session->set('vp_shipping_rate_chosen_payment_method', sanitize_text_field($data['payment_method']));
-						WC()->cart->calculate_shipping();
-						WC()->cart->calculate_totals();
-
-						//Invalidate cache
-						$is_vp_shipping_rate_selected = VP_Shipping_Rate_Helpers::is_vp_shipping_rate_selected();
-						if($is_vp_shipping_rate_selected) {
-							$packages = WC()->cart->get_shipping_packages();
-							foreach ($packages as $key => $value) {
-								$shipping_session = "shipping_for_package_$key";
-								//unset(WC()->session->$shipping_session);
-							}
-						}
+						self::set_block_payment_method(sanitize_text_field($data['payment_method']));
 					}
 				}
 			]);
+
+			//When the order is placed, use the payment method that was actually submitted
+			add_action('woocommerce_store_api_checkout_update_customer_from_request', function($customer, $request) {
+				$payment_method = $request->get_param('payment_method');
+				if(is_string($payment_method) && $payment_method !== '' && $payment_method !== WC()->session->get('vp_shipping_rate_chosen_payment_method')) {
+					self::set_block_payment_method(sanitize_text_field($payment_method));
+				}
+			}, 10, 2);
 		}
+	}
+
+	//Store the payment method selected in the checkout block and recalculate the shipping costs
+	public static function set_block_payment_method($payment_method) {
+		WC()->session->set('vp_shipping_rate_chosen_payment_method', $payment_method);
+
+		//Invalidate the cached rates first, so the new payment method is used during the calculation
+		if(VP_Shipping_Rate_Helpers::is_vp_shipping_rate_selected()) {
+			$packages = WC()->cart->get_shipping_packages();
+			foreach ($packages as $key => $value) {
+				$shipping_session = "shipping_for_package_$key";
+				unset(WC()->session->$shipping_session);
+			}
+		}
+
+		WC()->cart->calculate_shipping();
+		WC()->cart->calculate_totals();
 	}
 
 	//Reset payment method in session(this is to fix checkout block compatibility)
@@ -244,10 +260,53 @@ class VP_Shipping_Rate {
 		//Get available payment methods
 		$available_gateways = WC()->payment_gateways->get_available_payment_gateways();
 
-		//Get first payment method and store it
-		//Since payment method selection is not persistent, on page load always the first one will be selected
-		$first_payment_method = key($available_gateways);
-		WC()->session->set('vp_shipping_rate_chosen_payment_method', $first_payment_method);
+		//Store the payment method the checkout block preselects on page load: the one saved in session,
+		//or the customer's default saved payment method, and if neither is available, the first one
+		$selected_payment_method = WC()->session->get('chosen_payment_method');
+		if((!$selected_payment_method || !isset($available_gateways[$selected_payment_method])) && method_exists('Automattic\WooCommerce\StoreApi\Utilities\PaymentUtils', 'get_default_payment_method')) {
+			$selected_payment_method = \Automattic\WooCommerce\StoreApi\Utilities\PaymentUtils::get_default_payment_method();
+		}
+		if(!$selected_payment_method || !isset($available_gateways[$selected_payment_method])) {
+			$selected_payment_method = key($available_gateways);
+		}
+		WC()->session->set('vp_shipping_rate_chosen_payment_method', $selected_payment_method);
+	}
+
+	//Hide cash on delivery if the selected shipping method has the "Disable COD" option enabled(works on the shortcode and block checkout too)
+	function disable_cod_payment_method($available_gateways) {
+		if(!is_array($available_gateways) || (is_admin() && !wp_doing_ajax()) || !function_exists('WC') || !WC()->session) {
+			return $available_gateways;
+		}
+
+		//On the order pay page the cart is not used
+		if(function_exists('is_wc_endpoint_url') && is_wc_endpoint_url('order-pay')) {
+			return $available_gateways;
+		}
+
+		$chosen_methods = WC()->session->get('chosen_shipping_methods');
+		if(!is_array($chosen_methods)) {
+			return $available_gateways;
+		}
+
+		$disable_cod = false;
+		foreach ($chosen_methods as $chosen_method) {
+			if(!is_string($chosen_method) || strpos($chosen_method, 'vp_shipping_rate:') !== 0) continue;
+
+			$instance_id = absint(substr($chosen_method, strlen('vp_shipping_rate:')));
+			$shipping_method = $instance_id ? WC_Shipping_Zones::get_shipping_method($instance_id) : false;
+			if($shipping_method && $shipping_method->get_option('disable_cod', 'no') == 'yes') {
+				$disable_cod = true;
+				break;
+			}
+		}
+
+		if($disable_cod) {
+			foreach (apply_filters('vp_shipping_rate_cod_payment_methods', array('cod')) as $cod_method) {
+				unset($available_gateways[$cod_method]);
+			}
+		}
+
+		return $available_gateways;
 	}
 
 	function free_shipping_label($label, $method) {

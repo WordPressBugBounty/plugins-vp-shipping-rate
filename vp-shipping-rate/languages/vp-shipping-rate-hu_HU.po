@@ -378,3 +378,11 @@ msgstr "Súly alapú árazás"
 #: includes/class-conditions.php:90
 msgid "Yes"
 msgstr "Igen"
+
+#, php-format
+msgid "Invalid default cost: %s. Enter a number."
+msgstr "Érvénytelen alapértelmezett szállítási költség: %s. Adj meg egy számot."
+
+#, php-format
+msgid "Invalid cost: %s. Use a number, or a formula like 500*[qty]. Until this is fixed, the shipping method is hidden when this cost applies."
+msgstr "Érvénytelen szállítási költség: %s. Adj meg egy számot, vagy egy képletet, például: 500*[qty]. Amíg ezt nem javítod, a szállítási mód nem jelenik meg, amikor ez a költség lenne érvényes."
