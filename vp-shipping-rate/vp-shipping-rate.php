@@ -7,7 +7,7 @@ Author: Viszt Péter
 Author URI: https://visztpeter.me
 Text Domain: vp-shipping-rate
 Domain Path: /languages/
-Version: 1.4.2
+Version: 1.4.3
 WC requires at least: 8.0
 WC tested up to: 11.4.1
 License: GPLv2
@@ -63,7 +63,7 @@ class VP_Shipping_Rate {
 		self::$plugin_prefix = 'vp_shipping_rate';
 		self::$plugin_basename = plugin_basename(__FILE__);
 		self::$plugin_path = trailingslashit(dirname(__FILE__));
-		self::$version = '1.4.2';
+		self::$version = '1.4.3';
 		self::$plugin_url = plugin_dir_url(self::$plugin_basename);
 		self::$plugin_slug = 'vp-shipping-rate';
 
@@ -317,8 +317,16 @@ class VP_Shipping_Rate {
 	}
 
 	public function display_cost_in_emails( $shipping, $order, $tax_display) {
-		if($order->get_shipping_total() == 0 && $order->get_shipping_method() == 'vp_shipping_rate') {
-			$shipping = $shipping.' ('.esc_html__( 'free', 'vp-shipping-rate' ).')';
+		if($order->get_shipping_total() != 0) {
+			return $shipping;
+		}
+
+		//get_shipping_method() returns the method titles, so check the method id of the shipping items instead
+		foreach ($order->get_items('shipping') as $shipping_item) {
+			if($shipping_item->get_method_id() == 'vp_shipping_rate') {
+				$shipping = $shipping.' ('.esc_html__( 'free', 'vp-shipping-rate' ).')';
+				break;
+			}
 		}
 		return $shipping;
 	}

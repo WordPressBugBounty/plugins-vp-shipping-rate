@@ -4,7 +4,7 @@ Tags: woocommerce, shipping, conditional, table rate, weight
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.0
-Stable tag: 1.4.2
+Stable tag: 1.4.3
 License: GPLv2
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 Donate link: https://vp-plugins.com/
@@ -46,6 +46,9 @@ Are you tired of complex shipping setups and rigid pricing structures? Look no f
 1. Settings screen(WooCommerce / Settings / Shipping)
 
 == Changelog ==
+
+= 1.4.3 =
+* The "(free)" label is now shown for free Extra Shipping Rates methods on the order details and in emails
 
 = 1.4.2 =
 * The Disable COD option now works on the classic and block checkout
